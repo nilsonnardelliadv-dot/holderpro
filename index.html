@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CryptoPanel HOLDER PRO v4.1 - Value Investing</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] },
+                    colors: {
+                        dark: { 950: '#05070a', 900: '#0b0e14', 800: '#151a23', 700: '#232a3b', 600: '#374151' },
+                        brand: { 500: '#3b82f6', 600: '#2563eb' },
+                        // Cores das Zonas de Percentil
+                        zone: {
+                            0: '#22c55e',   // 0-20 (Compra Forte)
+                            20: '#84cc16',  // 20-40 (Compra Moderada)
+                            40: '#facc15',  // 40-60 (Preço Justo/Neutro)
+                            60: '#f97316',  // 60-80 (Realização Parcial)
+                            80: '#ef4444'   // 80-100 (Venda Total)
+                        }
+                    },
+                    animation: { 
+                        'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'fade-in': 'fadeIn 0.3s ease-in-out'
+                    },
+                    keyframes: {
+                        fadeIn: {
+                            '0%': { opacity: '0' },
+                            '100%': { opacity: '1' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #05070a; color: #e5e7eb; overflow-x: hidden; padding-bottom: 200px; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0b0e14; }
+        ::-webkit-scrollbar-thumb { background: #232a3b; border-radius: 3px; }
+        
+        .glass { background: rgba(11, 14, 20, 0.95); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.08); }
+        
+        /* Tooltip Overlay Otimizado */
+        #metric-tooltip-overlay { 
+            position: fixed; bottom: 0; left: 0; right: 0;
+            height: auto; max-height: 70vh;
+            background-color: #0b0e14;
+            border-top: 2px solid #3b82f6;
+            box-shadow: 0 -10px 60px rgba(0,0,0,0.95);
+            z-index: 9999;
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease;
+            overflow-y: auto;
+            padding: 1.5rem;
+            display: flex; flex-direction: column; gap: 1rem;
+        }
+        @media(min-width: 1024px) { #metric-tooltip-overlay { flex-direction: row; max-height: 30vh; } }
+
+        .tooltip-hidden { transform: translateY(110%); opacity: 0; pointer-events: none; }
+        .tooltip-visible { transform: translateY(0); opacity: 1; pointer-events: auto; }
+
+        /* Barras de Zona Visual */
+        .zone-indicator-bar {
+            height: 6px; width: 100%; display: flex; border-radius: 3px; overflow: hidden; margin-top: 4px; background: #1f2937;
+        }
+        .zone-seg { height: 100%; transition: opacity 0.3s; opacity: 0.3; }
+        .zone-seg.active { opacity: 1; box-shadow: 0 0 10px currentColor; }
+        
+        .card-enter { animation: slideUp 0.5s ease-out forwards; }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Tabela Scroll */
+        .table-scroller { overflow-y: auto; max-height: 400px; scrollbar-width: thin; }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col font-sans selection:bg-brand-500 selection:text-white">
+
+    <header class="glass sticky top-0 z-50 border-b border-gray-800 shadow-lg">
+        <div class="max-w-[1800px] mx-auto px-4 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-4">
+                <div class="w-10 h-10 bg-gradient-to-br from-blue-600 to-indigo-900 rounded-lg flex items-center justify-center shadow-lg border border-blue-500/30">
+                    <i class="fa-solid fa-gem text-white"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-xl text-white tracking-tight">CryptoPanel <span class="text-blue-500">HOLDER PRO</span></h1>
+                    <div class="flex items-center gap-2 text-[10px] text-gray-400 font-mono">
+                        <span>v4.1 VALUE INVESTING</span>
+                        <span class="w-1 h-1 rounded-full bg-gray-600"></span>
+                        <span id="last-update">Iniciando...</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="flex items-center gap-3">
+                <div class="hidden md:flex flex-col items-end mr-2">
+                    <span class="text-[9px] text-gray-500 uppercase tracking-widest">Next Refresh</span>
+                    <span id="countdown" class="text-xs font-mono font-bold text-blue-500">600s</span>
+                </div>
+                <button onclick="App.Token.addPrompt()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-bold transition-all shadow-lg hover:shadow-blue-500/20"><i class="fa-solid fa-plus mr-1"></i> Add Token</button>
+                <button onclick="App.Export.excel()" class="p-2 bg-dark-800 hover:text-green-400 border border-gray-700 rounded-lg transition-all" title="Exportar Relatório XLSX"><i class="fa-solid fa-file-excel"></i></button>
+                <button onclick="localStorage.clear(); location.reload()" class="p-2 bg-dark-800 hover:text-red-400 border border-gray-700 rounded-lg transition-all" title="Resetar Lista"><i class="fa-solid fa-trash"></i></button>
+            </div>
+        </div>
+    </header>
+
+    <div class="bg-dark-900 border-b border-gray-800 py-2">
+        <div class="max-w-[1800px] mx-auto px-4 flex gap-4 overflow-x-auto text-[10px] uppercase font-bold tracking-wider text-gray-500">
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-zone-0"></span> Acumulação Forte (0-20%)</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-zone-20"></span> Acumulação (20-40%)</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-zone-40"></span> Neutro (40-60%)</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-zone-60"></span> Realização (60-80%)</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-zone-80"></span> Saída Total (80-100%)</span>
+        </div>
+    </div>
+
+    <main class="flex-1 max-w-[1800px] mx-auto px-4 py-6 w-full flex flex-col gap-8">
+        
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            
+            <div class="glass rounded-xl overflow-hidden border border-gray-800 flex flex-col shadow-lg col-span-1 lg:col-span-2 h-[400px]">
+                <div class="bg-dark-800/50 p-4 border-b border-gray-700 flex justify-between items-center">
+                    <h3 class="text-white font-bold text-sm flex items-center gap-2"><i class="fa-solid fa-list-ol text-blue-500"></i> Top Oportunidades (Score Holder 2.0)</h3>
+                    <span class="text-[10px] text-gray-500 bg-dark-900 px-2 py-1 rounded border border-gray-700 hidden sm:inline-block">Valuation + Ciclo + Fundamentos</span>
+                </div>
+                <div class="flex-1 table-scroller">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-dark-950 text-gray-500 sticky top-0 z-10 font-bold">
+                            <tr>
+                                <th class="p-3">#</th>
+                                <th class="p-3">Ativo</th>
+                                <th class="p-3 text-right">Preço</th>
+                                <th class="p-3 text-center">Score</th>
+                                <th class="p-3 text-center">Fase</th>
+                                <th class="p-3 text-right">Desc. ATH</th>
+                                <th class="p-3 text-right">Alvo (3a)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="opportunity-list" class="divide-y divide-gray-800 text-gray-300">
+                            <tr><td colspan="7" class="p-4 text-center text-gray-500 animate-pulse">Carregando dados on-chain...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="glass rounded-xl overflow-hidden border border-gray-800 flex flex-col shadow-lg h-[400px]">
+                <div class="bg-dark-800/50 p-4 border-b border-gray-700">
+                    <h3 class="text-white font-bold text-sm flex items-center gap-2"><i class="fa-solid fa-chart-pie text-purple-500"></i> Resumo da Watchlist</h3>
+                </div>
+                <div class="p-6 flex flex-col gap-6 items-center justify-center flex-1">
+                    <div class="text-center">
+                        <div class="text-4xl font-bold text-white mb-1" id="global-score">--</div>
+                        <div class="text-xs text-gray-500 uppercase tracking-widest">Score Médio Global</div>
+                    </div>
+                    <div class="w-full space-y-3">
+                        <div class="flex justify-between text-xs text-gray-400"><span>Oportunidades Compra</span><span id="stat-buy" class="text-white font-bold">0</span></div>
+                        <div class="flex justify-between text-xs text-gray-400"><span>Neutros / Hold</span><span id="stat-hold" class="text-white font-bold">0</span></div>
+                        <div class="flex justify-between text-xs text-gray-400"><span>Sinal de Venda</span><span id="stat-sell" class="text-white font-bold">0</span></div>
+                    </div>
+                    <div class="w-full pt-4 border-t border-gray-800">
+                        <div class="text-[10px] text-gray-500 mb-2">DISTRIBUIÇÃO DE FASE DO CICLO</div>
+                        <div class="flex h-2 rounded-full overflow-hidden bg-dark-900" id="cycle-bar">
+                            </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex items-center justify-between">
+            <h2 class="text-lg font-bold text-white">Monitoramento de Ativos</h2>
+            <div class="text-xs text-gray-500 hidden sm:block"><i class="fa-solid fa-info-circle mr-1"></i> Dados: Binance (Preço/Histórico) + CoinGecko (Fundamentos)</div>
+        </div>
+        
+        <div id="cards-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6 pb-20">
+            </div>
+
+    </main>
+
+    <div id="metric-tooltip-overlay" class="tooltip-hidden"></div>
+
+    <template id="card-template">
+        <div class="card glass rounded-xl overflow-hidden hover:border-blue-500/50 transition-all duration-300 card-enter flex flex-col group relative" data-symbol="">
+            <div class="p-5 relative z-10 bg-gradient-to-b from-dark-800/50 to-transparent cursor-pointer" onclick="App.UI.toggleDetails(this)">
+                <div class="flex justify-between items-start mb-4">
+                    <div class="flex items-center gap-3">
+                        <div class="relative">
+                            <div class="score-circle w-12 h-12 rounded-full border-4 flex items-center justify-center text-sm font-bold bg-dark-900 z-10 relative shadow-lg" data-tip="holder_score">--</div>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-white text-xl symbol-ticker leading-none tracking-tight">BTC</h3>
+                            <div class="text-[10px] text-gray-400 mt-1 uppercase tracking-wider font-bold phase-text">--</div>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-lg font-mono font-bold text-white price-display">$0.00</div>
+                        <div class="text-[10px] var-1h font-mono">--</div>
+                    </div>
+                </div>
+
+                <div class="mb-4" data-tip="zone_position">
+                    <div class="flex justify-between text-[9px] text-gray-500 mb-1 font-mono">
+                        <span>ATL: <span class="val-atl text-gray-400">--</span></span>
+                        <span>ATH: <span class="val-ath text-gray-400">--</span></span>
+                    </div>
+                    <div class="zone-indicator-bar bg-dark-900">
+                        <div class="zone-seg w-1/5 bg-zone-0" title="Acumulação Forte"></div>
+                        <div class="zone-seg w-1/5 bg-zone-20" title="Acumulação"></div>
+                        <div class="zone-seg w-1/5 bg-zone-40" title="Neutro"></div>
+                        <div class="zone-seg w-1/5 bg-zone-60" title="Realização"></div>
+                        <div class="zone-seg w-1/5 bg-zone-80" title="Saída Total"></div>
+                    </div>
+                    <div class="relative w-full h-2 mt-[-8px]">
+                        <div class="absolute top-0 w-0.5 h-4 bg-white shadow-[0_0_10px_white] transition-all duration-1000 price-needle" style="left: 50%"></div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2 pt-3 border-t border-gray-800/50">
+                    <div class="text-center" data-tip="metric_discount">
+                        <div class="text-[9px] text-gray-500 uppercase">Desc. ATH</div>
+                        <div class="text-xs font-bold text-white val-discount">--%</div>
+                    </div>
+                    <div class="text-center" data-tip="metric_rsi">
+                        <div class="text-[9px] text-gray-500 uppercase">RSI (1W)</div>
+                        <div class="text-xs font-bold text-white val-rsi">--</div>
+                    </div>
+                    <div class="text-center" data-tip="metric_mcap">
+                        <div class="text-[9px] text-gray-500 uppercase">Mkt Cap</div>
+                        <div class="text-xs font-bold text-blue-400 val-mcap-mini">--</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card-details hidden bg-dark-900 border-t border-gray-800 p-5 space-y-5 animate-fade-in">
+                
+                <div class="bg-dark-950 p-3 rounded border border-gray-800/50">
+                    <h4 class="text-[10px] text-blue-500 font-bold uppercase mb-2"><i class="fa-solid fa-robot"></i> Análise Holder AI</h4>
+                    <p class="text-xs text-gray-300 leading-relaxed analysis-text">Calculando análise...</p>
+                    <div class="mt-2 flex gap-2 text-[9px] font-mono text-gray-500 justify-between">
+                        <span>Horizonte: <span class="text-white val-horizon">--</span></span>
+                        <span>Confiança: <span class="text-white val-confidence">--</span></span>
+                    </div>
+                </div>
+
+                <div class="h-40 w-full bg-black rounded border border-gray-800 chart-container"></div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <h5 class="text-[9px] text-gray-500 uppercase font-bold mb-2">Fundamentos Reais</h5>
+                        <div class="space-y-1 text-[10px]">
+                            <div class="flex justify-between"><span class="text-gray-600">FDV:</span> <span class="text-gray-300 val-fdv">--</span></div>
+                            <div class="flex justify-between"><span class="text-gray-600">Vol Real:</span> <span class="text-gray-300 val-vol">--</span></div>
+                        </div>
+                    </div>
+                    <div>
+                        <h5 class="text-[9px] text-gray-500 uppercase font-bold mb-2">Técnico (Longo Prazo)</h5>
+                        <div class="space-y-1 text-[10px]">
+                            <div class="flex justify-between"><span class="text-gray-600">SMA 200:</span> <span class="text-gray-300 val-sma">--</span></div>
+                            <div class="flex justify-between"><span class="text-gray-600">Dist. SMA:</span> <span class="val-sma-dist">--</span></div>
+                            <div class="flex justify-between cursor-help" data-tip="metric_vola"><span class="text-gray-600">Vola (6m):</span> <span class="text-gray-300 val-vola">--</span></div>
+                        </div>
+                    </div>
+                </div>
+
+                <button class="w-full py-2 bg-red-900/20 hover:bg-red-900/40 text-red-500 text-xs rounded border border-red-900/30 transition-colors" onclick="App.Token.remove(this)">Remover da Watchlist</button>
+            </div>
+        </div>
+    </template>
+
+    <script>
+        // --- CONFIGURAÇÃO AVANÇADA ---
+        const CONFIG = {
+            refreshInterval: 600, // 10 min
+            wsThrottle: 5000,
+            historyDays: 1000, 
+            volatilityWindow: 180, // Janela para Value Investing (6 meses)
+            
+            // Mapeamento Binance -> CoinGecko (Necessário pois os IDs variam)
+            // Se adicionar um token novo e não tiver aqui, ele avisa.
+            cgMapping: {
+                'BTCUSDT': 'bitcoin',
+                'ETHUSDT': 'ethereum',
+                'SOLUSDT': 'solana',
+                'BNBUSDT': 'binancecoin',
+                'ADAUSDT': 'cardano',
+                'XRPUSDT': 'ripple',
+                'DOTUSDT': 'polkadot',
+                'DOGEUSDT': 'dogecoin',
+                'AVAXUSDT': 'avalanche-2',
+                'MATICUSDT': 'matic-network',
+                'LINKUSDT': 'chainlink',
+                'UNIUSDT': 'uniswap',
+                'LTCUSDT': 'litecoin',
+                'ATOMUSDT': 'cosmos',
+                'NEARUSDT': 'near'
+            },
+            
+            defaultTokens: [
+                {s: 'BTCUSDT', n: 'Bitcoin'}, 
+                {s: 'ETHUSDT', n: 'Ethereum'}, 
+                {s: 'SOLUSDT', n: 'Solana'}, 
+                {s: 'BNBUSDT', n: 'BNB'}
+            ]
+        };
+
+        // --- ESTADO DO SISTEMA ---
+        const App = {
+            data: {
+                tokens: JSON.parse(localStorage.getItem('holder_tokens')) || CONFIG.defaultTokens,
+                history: {},
+                fundamentals: {}, // Dados reais CoinGecko
+                metrics: {},
+                market: {},
+                lastUpdate: 0
+            },
+
+            // --- MOTOR PRINCIPAL ---
+            Core: {
+                init: async () => {
+                    App.UI.setupTooltips();
+                    App.UI.renderGrid();
+                    
+                    // 1. Carregar dados
+                    await App.Core.refreshAll();
+                    
+                    // 2. Iniciar WebSocket (Leve)
+                    App.Core.startWS();
+                    
+                    // 3. Loops de atualização
+                    setInterval(App.Core.refreshAll, CONFIG.refreshInterval * 1000);
+                    setInterval(() => {
+                        let el = document.getElementById('countdown');
+                        let next = App.data.lastUpdate + (CONFIG.refreshInterval * 1000);
+                        let remain = Math.max(0, Math.ceil((next - Date.now()) / 1000));
+                        el.innerText = remain + 's';
+                    }, 1000);
+                },
+
+                refreshAll: async () => {
+                    document.getElementById('last-update').innerText = "Buscando dados on-chain...";
+                    
+                    // Passo 1: Dados Históricos (Binance)
+                    for(let t of App.data.tokens) {
+                        await App.Core.fetchHistory(t.s);
+                    }
+
+                    // Passo 2: Fundamentos Reais (CoinGecko)
+                    await App.Core.fetchFundamentals();
+
+                    // Passo 3: Calcular tudo
+                    for(let t of App.data.tokens) {
+                        App.Analysis.calc(t.s);
+                    }
+
+                    App.data.lastUpdate = Date.now();
+                    document.getElementById('last-update').innerText = new Date().toLocaleTimeString();
+                    App.UI.updateAll();
+                },
+
+                // API Binance para Gráficos e Histórico
+                fetchHistory: async (symbol) => {
+                    try {
+                        // Diário (1000 dias)
+                        let r1 = await fetch(`https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=1d&limit=${CONFIG.historyDays}`);
+                        let d1 = await r1.json();
+                        
+                        // Semanal (200 semanas)
+                        let r2 = await fetch(`https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=1w&limit=200`);
+                        let d2 = await r2.json();
+
+                        App.data.history[symbol] = {
+                            d1: d1.map(x => ({t: x[0], c: +x[4]})), // Close prices daily
+                            w1: d2.map(x => ({t: x[0], c: +x[4]}))  // Close prices weekly
+                        };
+                    } catch(e) { console.error("Erro Binance:", e); }
+                },
+
+                // API CoinGecko para Fundamentos (Batch Request para economizar chamadas)
+                fetchFundamentals: async () => {
+                    try {
+                        const ids = App.data.tokens.map(t => CONFIG.cgMapping[t.s] || '').filter(x => x).join(',');
+                        if(!ids) return;
+
+                        // API Pública da CG
+                        const res = await fetch(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids}&order=market_cap_desc&sparkline=false`);
+                        const data = await res.json();
+
+                        data.forEach(coin => {
+                            // Encontrar o símbolo Binance correspondente
+                            const binanceSymbol = Object.keys(CONFIG.cgMapping).find(key => CONFIG.cgMapping[key] === coin.id);
+                            if(binanceSymbol) {
+                                App.data.fundamentals[binanceSymbol] = {
+                                    mcap: coin.market_cap,
+                                    fdv: coin.fully_diluted_valuation || coin.market_cap, 
+                                    ath: coin.ath,
+                                    ath_date: coin.ath_date,
+                                    circ_supply: coin.circulating_supply,
+                                    total_supply: coin.total_supply || coin.max_supply || coin.circulating_supply
+                                };
+                            }
+                        });
+                    } catch(e) { console.error("Erro CoinGecko:", e); }
+                },
+
+                startWS: () => {
+                    const ws = new WebSocket("wss://stream.binance.com:9443/ws/!ticker@arr");
+                    let lastDraw = 0;
+                    ws.onmessage = (e) => {
+                        const data = JSON.parse(e.data);
+                        let needsUpdate = false;
+                        data.forEach(t => {
+                            if(App.data.tokens.find(k => k.s === t.s)) {
+                                App.data.market[t.s] = { p: +t.c, P: +t.P, q: +t.q };
+                                needsUpdate = true;
+                            }
+                        });
+                        if(needsUpdate && (Date.now() - lastDraw > CONFIG.wsThrottle)) {
+                            App.UI.updatePricesOnly();
+                            lastDraw = Date.now();
+                        }
+                    };
+                }
+            },
+
+            // --- CÁLCULOS MATEMÁTICOS REFINADOS ---
+            Indicators: {
+                sma: (arr, p) => arr.length < p ? arr[arr.length-1] : arr.slice(-p).reduce((a,b)=>a+b,0)/p,
+                
+                // RSI Wilder Suavizado (Correto para Semanal)
+                rsiWilder: (arr, period = 14) => {
+                    if (arr.length <= period) return 50;
+                    
+                    let avgGain = 0, avgLoss = 0;
+                    
+                    // Primeira média (Simples)
+                    for (let i = 1; i <= period; i++) {
+                        let chg = arr[i] - arr[i-1];
+                        if (chg > 0) avgGain += chg;
+                        else avgLoss += Math.abs(chg);
+                    }
+                    avgGain /= period;
+                    avgLoss /= period;
+
+                    // Suavização Wilder
+                    for (let i = period + 1; i < arr.length; i++) {
+                        let chg = arr[i] - arr[i-1];
+                        let gain = chg > 0 ? chg : 0;
+                        let loss = chg < 0 ? Math.abs(chg) : 0;
+                        
+                        avgGain = ((avgGain * (period - 1)) + gain) / period;
+                        avgLoss = ((avgLoss * (period - 1)) + loss) / period;
+                    }
+
+                    if (avgLoss === 0) return 100;
+                    return 100 - (100 / (1 + (avgGain / avgLoss)));
+                },
+
+                // Volatilidade Logarítmica (Value Investing Standard)
+                volatilityLog: (arr, window = 180) => {
+                    if (arr.length < window + 1) return 0;
+                    
+                    // Retornos Logarítmicos: ln(Pt / Pt-1)
+                    let logReturns = [];
+                    for (let i = arr.length - window; i < arr.length; i++) {
+                        logReturns.push(Math.log(arr[i] / arr[i-1]));
+                    }
+
+                    // Desvio Padrão dos logs
+                    const mean = logReturns.reduce((a,b) => a+b, 0) / logReturns.length;
+                    const variance = logReturns.reduce((a,b) => a + Math.pow(b - mean, 2), 0) / logReturns.length;
+                    
+                    // Anualizar (Raiz de 365)
+                    return Math.sqrt(variance) * Math.sqrt(365) * 100;
+                }
+            },
+
+            // --- ANÁLISE HOLDER 2.0 (LÓGICA) ---
+            Analysis: {
+                calc: (symbol) => {
+                    const h = App.data.history[symbol];
+                    const fund = App.data.fundamentals[symbol]; // Dados reais
+                    const mkt = App.data.market[symbol];
+                    
+                    if(!h || !h.d1.length || !mkt) return;
+
+                    const closesD = h.d1.map(x => x.c);
+                    const closesW = h.w1.map(x => x.c);
+                    const currentPrice = mkt.p;
+
+                    // 1. VALUATION (40%) - Percentil Histórico
+                    const sortedCloses = [...closesD].sort((a,b) => a-b);
+                    let rank = sortedCloses.findIndex(x => x >= currentPrice);
+                    
+                    // Correção Edge Case: Se preço < mínimo histórico
+                    if (rank === -1) rank = 0; 
+                    
+                    const percentile = (rank / sortedCloses.length) * 100;
+                    
+                    // Score Inverso (Quanto menor o percentil, melhor a compra)
+                    let scoreVal = Math.max(0, 100 - percentile);
+                    
+                    // 2. CICLO (30%) - RSI Wilder Semanal
+                    const rsiW = App.Indicators.rsiWilder(closesW, 14);
+                    let scoreCycle = 0;
+                    // Lógica Holder: RSI < 30 é Ouro, RSI > 70 é Perigo
+                    if (rsiW <= 30) scoreCycle = 100;
+                    else if (rsiW >= 80) scoreCycle = 0;
+                    else scoreCycle = 100 - ((rsiW - 30) * 2); // Linear entre 30 e 80
+
+                    // 3. FUNDAMENTOS (20%) - Dados Reais
+                    let scoreFund = 50; // Neutro base
+                    if (fund) {
+                        // Inflação do Token (FDV vs Mkt Cap)
+                        const supplyRatio = fund.mcap / fund.fdv;
+                        if (supplyRatio > 0.9) scoreFund += 20; // Quase tudo em circulação (Bitcoin style)
+                        else if (supplyRatio < 0.5) scoreFund -= 20; // Alta inflação futura (VC coin)
+
+                        // Distância do ATH em Mkt Cap
+                        const athDiscount = ((fund.ath - currentPrice) / fund.ath) * 100;
+                        if (athDiscount > 90) scoreFund -= 10; 
+                    }
+
+                    // 4. TÉCNICO LONGO PRAZO (10%)
+                    const sma200 = App.Indicators.sma(closesD, 200);
+                    const distSma = ((currentPrice - sma200) / sma200) * 100;
+                    let scoreTech = 50;
+                    if (distSma < -10) scoreTech = 80; // Abaixo da média
+                    else if (distSma > 50) scoreTech = 20; // Muito esticado
+
+                    // --- SCORE FINAL ---
+                    const finalScore = (scoreVal * 0.4) + (scoreCycle * 0.3) + (scoreFund * 0.2) + (scoreTech * 0.1);
+
+                    // --- CÁLCULO DE POTENCIAL 3 ANOS ---
+                    const athPrice = fund ? fund.ath : Math.max(...closesD);
+                    let potentialPrice = 0;
+
+                    if (currentPrice < athPrice) {
+                        // Recuperação ao ATH * Fator de Confiança (Score)
+                        const gapToAth = athPrice - currentPrice;
+                        const confidenceFactor = Math.max(0.5, finalScore / 100); 
+                        potentialPrice = currentPrice + (gapToAth * confidenceFactor) * 1.5; 
+                    } else {
+                        // Price Discovery (estamos no topo) - Projeção composta conservadora
+                        const growthFactor = 1 + (0.4 * (finalScore/100));
+                        potentialPrice = currentPrice * Math.pow(growthFactor, 3);
+                    }
+
+                    App.data.metrics[symbol] = {
+                        score: Math.round(finalScore),
+                        percentile: percentile,
+                        rsiW: rsiW,
+                        sma200: sma200,
+                        ath: athPrice,
+                        discountAth: ((athPrice - currentPrice)/athPrice)*100,
+                        volatility: App.Indicators.volatilityLog(closesD, CONFIG.volatilityWindow),
+                        potential3y: potentialPrice,
+                        mcap: fund ? fund.mcap : 0,
+                        fdv: fund ? fund.fdv : 0
+                    };
+                }
+            },
+
+            // --- UI (VISUALIZAÇÃO) ---
+            UI: {
+                renderGrid: () => {
+                    const grid = document.getElementById('cards-grid');
+                    grid.innerHTML = '';
+                    App.data.tokens.forEach(t => {
+                        const clone = document.getElementById('card-template').content.cloneNode(true);
+                        const card = clone.querySelector('.card');
+                        card.dataset.symbol = t.s;
+                        card.querySelector('.symbol-ticker').innerText = t.s.replace('USDT','');
+                        grid.appendChild(card);
+                    });
+                },
+
+                updateAll: () => {
+                    App.UI.updatePricesOnly();
+                    App.UI.updateTables();
+                    App.UI.updateStats();
+                },
+
+                updatePricesOnly: () => {
+                    App.data.tokens.forEach(t => {
+                        const m = App.data.metrics[t.s];
+                        const p = App.data.market[t.s];
+                        const card = document.querySelector(`.card[data-symbol="${t.s}"]`);
+                        
+                        if(!card || !p) return;
+
+                        // Preço e Variação 24h
+                        card.querySelector('.price-display').innerText = '$' + (p.p < 1 ? p.p.toFixed(4) : p.p.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
+                        const varEl = card.querySelector('.var-1h');
+                        varEl.innerText = p.P > 0 ? `+${p.P}%` : `${p.P}%`;
+                        varEl.className = `text-[10px] var-1h font-mono ${p.P >= 0 ? 'text-green-400' : 'text-red-400'}`;
+
+                        if(!m) return;
+
+                        // Score
+                        const scoreEl = card.querySelector('.score-circle');
+                        scoreEl.innerText = m.score;
+                        scoreEl.className = `score-circle w-12 h-12 rounded-full border-4 flex items-center justify-center text-sm font-bold z-10 relative shadow-lg transition-colors duration-500
+                            ${m.score >= 70 ? 'bg-zone-0 text-black border-green-900' : 
+                              m.score >= 40 ? 'bg-zone-40 text-black border-yellow-900' : 
+                              'bg-zone-80 text-white border-red-900'}`;
+
+                        // Agulha de Zona (Percentil)
+                        const needle = card.querySelector('.price-needle');
+                        const safePercentile = Math.max(2, Math.min(98, m.percentile)); 
+                        needle.style.left = `${safePercentile}%`;
+                        needle.style.backgroundColor = App.UI.getZoneColor(m.percentile);
+
+                        // Highlight da Zona ativa
+                        card.querySelectorAll('.zone-seg').forEach((seg, idx) => {
+                            seg.classList.remove('active');
+                            if(m.percentile >= idx*20 && m.percentile < (idx+1)*20) seg.classList.add('active');
+                        });
+
+                        // Métricas do Card
+                        card.querySelector('.val-discount').innerText = (m.discountAth < 0 ? '+' : '-') + Math.abs(m.discountAth).toFixed(0) + '%';
+                        
+                        // RSI Colorido
+                        const rsiEl = card.querySelector('.val-rsi');
+                        rsiEl.innerText = m.rsiW.toFixed(0);
+                        rsiEl.className = `text-xs font-bold val-rsi ${m.rsiW < 30 ? 'text-green-400 animate-pulse' : m.rsiW > 70 ? 'text-red-400' : 'text-white'}`;
+                        
+                        // Market Cap Mini
+                        const formatUSD = (v) => v >= 1e9 ? `$${(v/1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v/1e6).toFixed(0)}M` : 'N/A';
+                        card.querySelector('.val-mcap-mini').innerText = m.mcap ? formatUSD(m.mcap) : '-';
+
+                        // Expandido Details
+                        if(!card.querySelector('.card-details').classList.contains('hidden')) {
+                            App.UI.fillDetails(card, t.s, m, p);
+                        }
+
+                        // Fase Texto
+                        let phase = "NEUTRO";
+                        if(m.percentile < 20 && m.rsiW < 40) phase = "ACUMULAÇÃO FORTE";
+                        else if(m.percentile < 40) phase = "ACUMULAÇÃO";
+                        else if(m.percentile > 80) phase = "DISTRIBUIÇÃO";
+                        
+                        const phaseEl = card.querySelector('.phase-text');
+                        phaseEl.innerText = phase;
+                        phaseEl.style.color = App.UI.getZoneColor(m.percentile);
+                    });
+                },
+
+                fillDetails: (card, s, m, p) => {
+                    const formatUSD = (v) => v >= 1e9 ? `$${(v/1e9).toFixed(2)}B` : `$${(v/1e6).toFixed(2)}M`;
+
+                    // Texto IA
+                    let confidence = m.volatility < 60 ? "Alta (Baixa Vol)" : "Média (Alta Vol)";
+                    card.querySelector('.analysis-text').innerText = 
+                        `Percentil histórico: ${m.percentile.toFixed(0)}%. RSI Wilder (1W): ${m.rsiW.toFixed(0)}. Volatilidade Semestral: ${m.volatility.toFixed(1)}%. O ativo apresenta ${m.discountAth > 0 ? 'desconto sobre o ATH' : 'momentum de alta histórica'}.`;
+
+                    card.querySelector('.val-horizon').innerText = m.score > 60 ? "Longo Prazo" : "Neutro";
+                    card.querySelector('.val-confidence').innerText = confidence;
+
+                    card.querySelector('.val-ath').innerText = '$'+m.ath.toLocaleString();
+                    card.querySelector('.val-atl').innerText = 'N/A'; // Pode ser melhorado se buscarmos ATL da CG
+                    
+                    card.querySelector('.val-sma').innerText = '$'+m.sma200.toLocaleString(undefined, {maximumFractionDigits:2});
+                    const dist = ((p.p - m.sma200)/m.sma200)*100;
+                    const distEl = card.querySelector('.val-sma-dist');
+                    distEl.innerText = (dist>0?'+':'') + dist.toFixed(1) + '%';
+                    distEl.className = dist < 0 ? 'text-green-400 val-sma-dist' : 'text-red-400 val-sma-dist';
+                    
+                    card.querySelector('.val-vola').innerText = m.volatility.toFixed(1) + '%';
+
+                    // Fundamentos Reais
+                    card.querySelector('.val-vol').innerText = p.q ? formatUSD(p.q) : 'N/A';
+                    card.querySelector('.val-fdv').innerText = m.fdv ? formatUSD(m.fdv) : 'N/A';
+
+                    App.UI.renderChart(card, s);
+                },
+
+                renderChart: (card, symbol) => {
+                    const container = card.querySelector('.chart-container');
+                    if(container.querySelector('canvas')) return;
+
+                    const chart = LightweightCharts.createChart(container, {
+                        layout: { background: { color: 'transparent' }, textColor: '#6b7280' },
+                        grid: { vertLines: { color: '#1f2937' }, horzLines: { color: '#1f2937' } },
+                        timeScale: { visible: true },
+                        rightPriceScale: { borderVisible: false }
+                    });
+
+                    const series = chart.addCandlestickSeries({ upColor: '#22c55e', downColor: '#ef4444' });
+                    // Dados semanais para visão Holder
+                    const wData = App.data.history[symbol]?.w1 || [];
+                    
+                    // Renderiza linha se só tivermos fechamento (simplificação) ou candles se o fetch trouxe tudo
+                    const lineSeries = chart.addLineSeries({ color: '#3b82f6', lineWidth: 2 });
+                    lineSeries.setData(wData.map(x => ({time: x.t/1000, value: x.c})));
+                    
+                    chart.timeScale().fitContent();
+                },
+
+                toggleDetails: (el) => {
+                    const card = el.parentElement;
+                    const details = card.querySelector('.card-details');
+                    document.querySelectorAll('.card-details').forEach(d => { if(d !== details) d.classList.add('hidden'); });
+                    details.classList.toggle('hidden');
+                    if(!details.classList.contains('hidden')) {
+                        const s = card.dataset.symbol;
+                        App.UI.fillDetails(card, s, App.data.metrics[s], App.data.market[s]);
+                    }
+                },
+
+                updateTables: () => {
+                    const list = App.data.tokens.map(t => ({
+                        ...t, 
+                        m: App.data.metrics[t.s] || {score:0, discountAth:0, percentile:50, potential3y: 0},
+                        p: App.data.market[t.s]?.p || 0
+                    })).sort((a,b) => b.m.score - a.m.score);
+
+                    const tbody = document.getElementById('opportunity-list');
+                    tbody.innerHTML = list.map((item, i) => `
+                        <tr class="hover:bg-white/5 border-b border-gray-800/50 transition-colors cursor-pointer" onclick="document.querySelector('.card[data-symbol=${item.s}]').scrollIntoView({behavior:'smooth'}); App.UI.toggleDetails(document.querySelector('.card[data-symbol=${item.s}] > div'))">
+                            <td class="p-3 text-gray-500 font-mono">#${i+1}</td>
+                            <td class="p-3 font-bold">
+                                <span class="text-white">${item.n}</span>
+                                <span class="text-[10px] text-gray-500 block">${item.s.replace('USDT','')}</span>
+                            </td>
+                            <td class="p-3 text-right font-mono text-gray-300">$${item.p < 1 ? item.p.toFixed(4) : item.p.toFixed(2)}</td>
+                            <td class="p-3 text-center">
+                                <span class="px-2 py-1 rounded text-[10px] font-bold ${item.m.score > 70 ? 'bg-green-900/40 text-green-400' : 'bg-gray-800 text-gray-400'}">${item.m.score}</span>
+                            </td>
+                            <td class="p-3 text-center text-[10px] uppercase font-bold text-gray-500">
+                                ${item.m.percentile < 20 ? '<span class="text-green-500">Acumular</span>' : item.m.percentile > 80 ? '<span class="text-red-500">Vender</span>' : 'Manter'}
+                            </td>
+                            <td class="p-3 text-right font-mono text-xs ${item.m.discountAth > 50 ? 'text-green-400' : 'text-gray-500'}">${item.m.discountAth > 0 ? '-' : '+'}${Math.abs(item.m.discountAth).toFixed(0)}%</td>
+                            <td class="p-3 text-right font-mono text-xs text-blue-400">
+                                $${item.m.potential3y < 1 ? item.m.potential3y.toFixed(4) : item.m.potential3y.toLocaleString(undefined, {maximumFractionDigits:0})}
+                            </td>
+                        </tr>
+                    `).join('');
+                },
+
+                updateStats: () => {
+                    let totalScore = 0;
+                    let counts = { buy: 0, hold: 0, sell: 0 };
+                    let phases = [0,0,0,0,0];
+
+                    if(!App.data.tokens.length) return;
+
+                    App.data.tokens.forEach(t => {
+                        const m = App.data.metrics[t.s];
+                        if(!m) return;
+                        totalScore += m.score;
+                        if(m.score >= 60) counts.buy++;
+                        else if(m.score <= 30) counts.sell++;
+                        else counts.hold++;
+
+                        let pIdx = Math.floor(m.percentile / 20);
+                        if(pIdx > 4) pIdx = 4;
+                        if(pIdx < 0) pIdx = 0;
+                        phases[pIdx]++;
+                    });
+
+                    document.getElementById('global-score').innerText = (totalScore / App.data.tokens.length).toFixed(0);
+                    document.getElementById('stat-buy').innerText = counts.buy;
+                    document.getElementById('stat-buy').className = counts.buy > 0 ? 'text-green-400 font-bold' : 'text-gray-500';
+                    document.getElementById('stat-hold').innerText = counts.hold;
+                    document.getElementById('stat-sell').innerText = counts.sell;
+
+                    const bar = document.getElementById('cycle-bar');
+                    const colors = ['bg-zone-0', 'bg-zone-20', 'bg-zone-40', 'bg-zone-60', 'bg-zone-80'];
+                    bar.innerHTML = phases.map((count, i) => {
+                        if(count === 0) return '';
+                        const pct = (count / App.data.tokens.length) * 100;
+                        return `<div style="width:${pct}%" class="${colors[i]} h-full" title="Zona ${i+1}"></div>`;
+                    }).join('');
+                },
+
+                setupTooltips: () => {
+                    const ov = document.getElementById('metric-tooltip-overlay');
+                    const tips = {
+                        'holder_score': { t: 'Score HOLDER 2.0', d: 'Análise fundamentalista quantitativa: 40% Valuation (Percentil Histórico), 30% Ciclo (RSI Wilder), 20% Fundamentos (Inflação/FDV) e 10% Técnico.' },
+                        'zone_position': { t: 'Percentil Histórico', d: 'Onde o preço atual se encontra em relação aos últimos 1000 dias. < 20% indica zonas de acumulação histórica.' },
+                        'metric_mcap': { t: 'Market Cap', d: 'Valor de mercado total do ativo. Buscado via CoinGecko.' },
+                        'metric_vola': { t: 'Volatilidade (180d)', d: 'Medida de risco logarítmica semestral. Value Investing prefere ativos menos voláteis ou em momentos de compressão.' },
+                        'metric_discount': { t: 'Desconto do Topo', d: 'Distância percentual do preço atual para o maior preço da história (ATH).' },
+                        'metric_rsi': { t: 'RSI Semanal (Wilder)', d: 'Índice de Força Relativa suavizado. Abaixo de 30 indica sobrevenda extrema (fundo de ciclo).' }
+                    };
+
+                    document.body.addEventListener('mouseover', e => {
+                        const t = e.target.closest('[data-tip]');
+                        if(t) {
+                            const info = tips[t.dataset.tip];
+                            if(info) {
+                                ov.innerHTML = `<h4 class="text-blue-500 font-bold">${info.t}</h4><p class="text-sm text-gray-300 mt-1">${info.d}</p>`;
+                                ov.classList.remove('tooltip-hidden');
+                                ov.classList.add('tooltip-visible');
+                            }
+                        }
+                    });
+                    document.body.addEventListener('mouseout', e => {
+                        if(e.target.closest('[data-tip]')) {
+                            ov.classList.add('tooltip-hidden');
+                            ov.classList.remove('tooltip-visible');
+                        }
+                    });
+                },
+
+                getZoneColor: (pct) => {
+                    if(pct < 20) return '#22c55e';
+                    if(pct < 40) return '#84cc16';
+                    if(pct < 60) return '#facc15';
+                    if(pct < 80) return '#f97316';
+                    return '#ef4444';
+                }
+            },
+            
+            Token: {
+                addPrompt: () => {
+                    const input = prompt("Digite o par Binance (ex: AVAX):");
+                    if(!input) return;
+                    // Normalização simples
+                    let s = input.toUpperCase().trim();
+                    if(!s.endsWith('USDT')) s += 'USDT';
+                    
+                    // Aviso sobre mapeamento CG
+                    if(!CONFIG.cgMapping[s]) {
+                        alert("Nota: Para este token ter dados fundamentais (Mkt Cap/FDV), adicione o ID do CoinGecko no objeto CONFIG.cgMapping no código.");
+                    }
+                    
+                    App.data.tokens.push({s, n: s.replace('USDT','')});
+                    localStorage.setItem('holder_tokens', JSON.stringify(App.data.tokens));
+                    location.reload();
+                },
+                remove: (btn) => {
+                    if(!confirm('Remover ativo da lista?')) return;
+                    const card = btn.closest('.card');
+                    const s = card.dataset.symbol;
+                    App.data.tokens = App.data.tokens.filter(t => t.s !== s);
+                    localStorage.setItem('holder_tokens', JSON.stringify(App.data.tokens));
+                    location.reload();
+                }
+            },
+            
+            Export: {
+                excel: () => {
+                    const rows = App.data.tokens.map(t => {
+                        const m = App.data.metrics[t.s] || {};
+                        return {
+                            Ativo: t.n,
+                            Preco: App.data.market[t.s]?.p,
+                            Score: m.score,
+                            RSI_Semanal: m.rsiW?.toFixed(2),
+                            Percentil: m.percentile?.toFixed(2)+'%',
+                            MktCap: m.mcap,
+                            Alvo_3Anos: m.potential3y?.toFixed(2)
+                        };
+                    });
+                    const ws = XLSX.utils.json_to_sheet(rows);
+                    const wb = XLSX.utils.book_new();
+                    XLSX.utils.book_append_sheet(wb, ws, "Holder Pro Analysis");
+                    XLSX.writeFile(wb, "Holder_Pro_Analysis.xlsx");
+                }
+            }
+        };
+
+        window.onload = App.Core.init;
+    </script>
+</body>
+</html>
